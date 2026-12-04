@@ -5,7 +5,7 @@ Layout: META-INF/MANIFEST.MF, native/tube (launcher + core), native/js/** (solve
 native/icon.png."""
 import base64, hashlib, os, struct, sys, zipfile, zlib
 HERE = os.path.dirname(os.path.abspath(__file__))
-PKG, NAME, VER = "org.bq.tube", "Tube", "0.3.2.3"
+PKG, NAME, VER = "org.bq.tube", "Tube", "0.3.2.4"
 
 def b64(b): return base64.urlsafe_b64encode(b).decode().rstrip("=")
 def ident(letter, text): return "bqnt" + letter + b64(hashlib.sha256(text.encode()).digest())[:22]

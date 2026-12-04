@@ -4,7 +4,7 @@
 // client context and speaks to the service.
 
 var core = "";            // "http://127.0.0.1:<port>/<token>", set once by main.qml
-var settings = { quality: 720, background: true, autoplay: true, captions: false, dlQuality: 720 };
+var settings = { quality: 720, background: true, autoplay: true, captions: false, dlQuality: 720, hfr: false };
 
 // ---------------- downloads and watch positions ----------------
 var dl = {}, dlList = [];          // what the core has on the phone: by video id, and as a list

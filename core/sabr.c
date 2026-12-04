@@ -420,10 +420,10 @@ static void answer_error(Buf *out, const char *status, const char *reason) {
     buf_str(out, "{\"status\":"); json_escape(out, status); buf_str(out, ",\"reason\":"); json_escape(out, reason); buf_str(out, "}");
 }
 
-void play_start(const char *video_id, int max_height, int start_s, const char *base_url, Buf *out) { play_open(video_id, max_height, start_s, base_url, out, 0); }
+void play_start(const char *video_id, int max_height, int start_s, const char *base_url, Buf *out, int allow_hfr) { play_open(video_id, max_height, start_s, base_url, out, 0, allow_hfr); }
 
 /* dl: a download session; it does not end the playback session and is not ended by a new one */
-void play_open(const char *video_id, int max_height, int start_s, const char *base_url, Buf *out, int dl) {
+void play_open(const char *video_id, int max_height, int start_s, const char *base_url, Buf *out, int dl, int allow_hfr) {
     Buf req = {0}, res = {0};
     int64_t t0 = now_ms();
     if (!dl) play_stop_all();
@@ -458,13 +458,15 @@ void play_open(const char *video_id, int max_height, int start_s, const char *ba
              * same-height tie, and we only advertise heights we can play smoothly. HFR is a last resort,
              * picked only if the video offers nothing at <=30 fps at all. (Owner's spec: no 60 fps.) */
             int smooth = fps <= 30;
-            if (smooth) {
+            if (smooth || allow_hfr) {   /* advertise HFR heights (e.g. 1080p60) only when the user allows them */
                 int k, seen = 0;
                 for (k = 0; k < nh; k++) if (heights[k] == h) seen = 1;
                 if (!seen && nh < 16) heights[nh++] = h;
             }
-            /* best: a smooth frame rate first, then the tallest that fits (else the smallest) */
-            score = (smooth ? 1000000 : 0) + (h <= max_height ? 100000 + h * 10 : 50000 - h * 10);
+            if (allow_hfr)   /* user opted in: honour the chosen height; prefer smooth only as a same-height tiebreak */
+                score = (h <= max_height ? 100000 + h * 10 : 50000 - h * 10) + (smooth ? 5 : 0);
+            else             /* default: smooth first -- any <=30 fps beats every HFR stream */
+                score = (smooth ? 1000000 : 0) + (h <= max_height ? 100000 + h * 10 : 50000 - h * 10);
             if (score > bv.score) { bv.itag = itag; bv.height = h; bv.fps = fps; bv.score = score; snprintf(bv.lmt, sizeof bv.lmt, "%s", lmt); free(bv.xtags); bv.xtags = xt; xt = NULL; }
         } else if (mime && lmt && strstr(mime, "mp4a")) {
             size_t l; const char *def = json_get(f, "audioTrack.audioIsDefault", &l), *drc = json_get(f, "isDrc", &l);

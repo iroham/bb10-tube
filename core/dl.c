@@ -59,7 +59,7 @@ static void *dl_thread(void *arg) {
     free(thumb); free(meta);
     for (attempt = 0; attempt < 5 && !j->cancel; attempt++) {
         Buf ans = {0}, seg = {0}; const char *ct; int idx, broken = 0;
-        play_open(j->id, j->height, 0, "", &ans, 1);
+        play_open(j->id, j->height, 0, "", &ans, 1, 0);   /* downloads stay smooth (<=30 fps): they play back on the same hardware */
         buf_zero(&ans);
         int sid = (int)json_num((char *)ans.p, "id", 0);
         char *status = json_str((char *)ans.p, "status");

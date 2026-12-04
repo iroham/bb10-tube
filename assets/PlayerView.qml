@@ -125,7 +125,7 @@ Container {
             opened({ status: "OK", hls: Yt.core + "/dlf/" + pv.videoId + "/v.m3u8", height: d.height, heights: [d.height], width: d.w, height_px: d.h, duration: d.dur });
             return;
         }
-        Yt.getJson("/play?v=" + encodeURIComponent(pv.videoId) + "&q=" + pv.quality, function (o, st) {
+        Yt.getJson("/play?v=" + encodeURIComponent(pv.videoId) + "&q=" + pv.quality + (Yt.settings.hfr ? "&hfr=1" : ""), function (o, st) {
             if (my !== pv.serial) { if (!pv.open) Yt.request("GET", "/stop", null, function () {}); return; }      // closed meanwhile
             if (!o) { pv.busy = false; pv.status = "The player did not answer."; return; }
             if (o.status !== "OK") {

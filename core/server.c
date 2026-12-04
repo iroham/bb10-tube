@@ -112,11 +112,11 @@ static void route(int fd, const char *method, char *path, const char *body, size
         long st = yt_api(path + 5, body && *body ? body : "{}", &out);
         respond(fd, st == 200 ? 200 : st ? (int)st : 502, "application/json", out.p, out.n, head);
     } else if (!strcmp(path, "/play")) {
-        char v[32] = "", q[12] = "", t[12] = "", base[160];
-        qparam(query, "v", v, sizeof v); qparam(query, "q", q, sizeof q); qparam(query, "t", t, sizeof t);
+        char v[32] = "", q[12] = "", t[12] = "", hfr[4] = "", base[160];
+        qparam(query, "v", v, sizeof v); qparam(query, "q", q, sizeof q); qparam(query, "t", t, sizeof t); qparam(query, "hfr", hfr, sizeof hfr);
         snprintf(base, sizeof base, "http://127.0.0.1:%d/%s", g_port, g_token);
         if (!*v) respond(fd, 400, NULL, "", 0, head);
-        else { play_start(v, atoi(q) > 0 ? atoi(q) : 720, atoi(t), base, &out); respond(fd, 200, "application/json", out.p, out.n, head); }
+        else { play_start(v, atoi(q) > 0 ? atoi(q) : 720, atoi(t), base, &out, atoi(hfr)); respond(fd, 200, "application/json", out.p, out.n, head); }
     } else if (!strncmp(path, "/hls/", 5)) {
         int id = atoi(path + 5); const char *name = strchr(path + 5, '/'), *ctype = "text/plain";
         int code = name ? play_serve(id, name + 1, &out, &ctype) : 404;

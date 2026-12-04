@@ -14,7 +14,7 @@ Page {
     function refresh() {
         page.ready = false;
         pick(quality, Yt.settings.quality); pick(dlQuality, Yt.settings.dlQuality);
-        bgToggle.checked = Yt.settings.background; autoToggle.checked = Yt.settings.autoplay; capToggle.checked = Yt.settings.captions;
+        bgToggle.checked = Yt.settings.background; autoToggle.checked = Yt.settings.autoplay; capToggle.checked = Yt.settings.captions; hfrToggle.checked = Yt.settings.hfr;
         var n = 0, bytes = 0, k;
         for (k in Yt.dl) { n++; bytes += Yt.dl[k].bytes || 0; }
         page.storage = n ? n + (n === 1 ? " video, " : " videos, ") + Yt.fmtBytes(bytes) + " on the phone" : "Nothing downloaded";
@@ -77,6 +77,20 @@ Page {
                     layoutProperties: StackLayoutProperties { spaceQuota: 1 }
                 }
                 ToggleButton { id: capToggle; verticalAlignment: VerticalAlignment.Center; onCheckedChanged: page.store("captions", checked) }
+            }
+            Container {
+                layout: StackLayout { orientation: LayoutOrientation.LeftToRight }
+                topMargin: ui.du(3)
+                Container {
+                    layoutProperties: StackLayoutProperties { spaceQuota: 1 }
+                    Label { text: "Allow 60 fps video"; multiline: true }
+                    Label {
+                        text: "Off keeps playback smooth. On lets high frame-rate videos play at 1080p, but they may stutter on this phone."
+                        multiline: true
+                        textStyle { base: SystemDefaults.TextStyles.SubtitleText; color: Color.create("#ffa0a0a0") }
+                    }
+                }
+                ToggleButton { id: hfrToggle; verticalAlignment: VerticalAlignment.Center; onCheckedChanged: page.store("hfr", checked) }
             }
             Header { title: "Downloads" }
             DropDown {

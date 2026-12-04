@@ -81,11 +81,11 @@ int yt_solve_n(const char *n, char *out, size_t outsz);                  /* 0 ok
 
 /* ---- sabr.c: playback sessions ---- */
 /* Starts playback of a video: player request, format choice, SABR session. Writes the JSON answer for the UI. */
-void play_start(const char *video_id, int max_height, int start_s, const char *base_url, Buf *out);
+void play_start(const char *video_id, int max_height, int start_s, const char *base_url, Buf *out, int allow_hfr);
 /* HLS for a session: name is "v.m3u8" or "<index>.ts". Returns HTTP status; fills out and *ctype. */
 int play_serve(int session_id, const char *name, Buf *out, const char **ctype);
 void play_stop_all(void);
-void play_open(const char *video_id, int max_height, int start_s, const char *base_url, Buf *out, int dl);
+void play_open(const char *video_id, int max_height, int start_s, const char *base_url, Buf *out, int dl, int allow_hfr);
 void play_stop(int id);
 
 /* ---- dl.c: videos kept for later ---- */
