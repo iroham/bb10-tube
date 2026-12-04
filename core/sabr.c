@@ -212,8 +212,9 @@ static void build_request(Session *s, Buf *req) {       /* s->mu held */
     buf_free(&t); buf_free(&u);
 }
 /* read-ahead depth (video segments kept beyond the one last requested): a deeper buffer at higher
- * resolutions absorbs their higher bitrate and short network dips, which is what stutters 1080p on
- * this hardware. Stays well under MAXSEG. */
+ * resolutions absorbs their higher bitrate and short network dips. (This is NOT what caused the 1080p
+ * stutter -- that was high-frame-rate decode; see the format picker. It still helps ride out dips at
+ * the higher bitrate.) Stays well under MAXSEG. */
 static int seg_ahead(const Session *s) { return s->height >= 1080 ? 12 : s->height >= 720 ? 7 : AHEAD; }
 static int want_more(Session *s) {          /* s->mu held */
     if (!s->v.have_init || !s->a.have_init || !s->v.first) return 1;
@@ -452,11 +453,18 @@ void play_open(const char *video_id, int max_height, int start_s, const char *ba
         char *mime = json_str(f, "mimeType"), *lmt = json_str(f, "lastModified"), *xt = json_str(f, "xtags");
         int itag = (int)json_num(f, "itag", 0), h = (int)json_num(f, "height", 0), fps = (int)json_num(f, "fps", 0), score = 0;
         if (mime && lmt && strstr(mime, "avc1") && h) {
-            int k, seen = 0;
-            for (k = 0; k < nh; k++) if (heights[k] == h) seen = 1;
-            if (!seen && nh < 16) heights[nh++] = h;
-            /* best: the tallest that fits; 30 fps before 60; if nothing fits, the smallest */
-            score = h <= max_height ? 100000 + h * 10 + (fps <= 30 ? 5 : 0) : 50000 - h * 10 + (fps <= 30 ? 5 : 0);
+            /* This hardware decodes 1080p30 fine but stutters high-frame-rate H.264 (itag 299 1080p50/60
+             * measured ~0.8x real-time): a <=30 fps stream must outrank EVERY HFR one, not just win a
+             * same-height tie, and we only advertise heights we can play smoothly. HFR is a last resort,
+             * picked only if the video offers nothing at <=30 fps at all. (Owner's spec: no 60 fps.) */
+            int smooth = fps <= 30;
+            if (smooth) {
+                int k, seen = 0;
+                for (k = 0; k < nh; k++) if (heights[k] == h) seen = 1;
+                if (!seen && nh < 16) heights[nh++] = h;
+            }
+            /* best: a smooth frame rate first, then the tallest that fits (else the smallest) */
+            score = (smooth ? 1000000 : 0) + (h <= max_height ? 100000 + h * 10 : 50000 - h * 10);
             if (score > bv.score) { bv.itag = itag; bv.height = h; bv.fps = fps; bv.score = score; snprintf(bv.lmt, sizeof bv.lmt, "%s", lmt); free(bv.xtags); bv.xtags = xt; xt = NULL; }
         } else if (mime && lmt && strstr(mime, "mp4a")) {
             size_t l; const char *def = json_get(f, "audioTrack.audioIsDefault", &l), *drc = json_get(f, "isDrc", &l);
