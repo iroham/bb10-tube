@@ -172,6 +172,19 @@ static void boot_save(void) {     /* Y.mu held */
     buf_free(&b);
 }
 static void pre_path(char *out, size_t n, const char *id) { snprintf(out, n, "%s/cache/pre-%s.js", Y.data, id); }
+/* delete every cached pre-*.js except the live one (keep_id); call only with g_js_mu held so no
+ * n-solve is mid-read, and only after keep_id is the committed Y.player_id */
+static void prune_pre(const char *keep_id) {
+    char dir[600], keep[64];
+    snprintf(dir, sizeof dir, "%s/cache", Y.data);
+    snprintf(keep, sizeof keep, "pre-%s.js", keep_id);
+    DIR *d = opendir(dir); struct dirent *e;
+    while (d && (e = readdir(d)))
+        if (!strncmp(e->d_name, "pre-", 4) && strcmp(e->d_name, keep)) {
+            char p[900]; snprintf(p, sizeof p, "%s/%s", dir, e->d_name); unlink(p);
+        }
+    if (d) closedir(d);
+}
 static void boot_load(void) {
     char path[600];
     snprintf(path, sizeof path, "%s/boot.json", Y.data);
@@ -233,12 +246,9 @@ static int prepare_player(const char *url, const char *id) {
     unlink(ppath); unlink(in);
     struct stat st;
     if (rc || stat(out, &st) || st.st_size < 100000) { LOG("yt: player preparation failed (%d)", rc); unlink(out); return -1; }
-    /* drop older versions, then publish the new one */
-    char dir[600]; snprintf(dir, sizeof dir, "%s/cache", Y.data);
-    DIR *d = opendir(dir); struct dirent *e;
-    while (d && (e = readdir(d))) if (!strncmp(e->d_name, "pre-", 4)) { char p[900]; snprintf(p, sizeof p, "%s/%s", dir, e->d_name); unlink(p); }
-    if (d) closedir(d);
-    rename(out, pre);
+    /* publish the new solver only; the old pre-*.js stay in place until do_boot commits this id, so an
+     * in-flight n-solve can never lose the file it is about to read. Stale versions are pruned there. */
+    if (rename(out, pre)) { LOG("yt: could not publish the prepared player"); unlink(out); return -1; }
     LOG("yt: player %s prepared in %lld ms, sts %d", id, (long long)(now_ms() - t0), sts);
     return sts;
 }
@@ -270,6 +280,7 @@ static void do_boot(void) {
     if (!Y.visitor[0]) snprintf(Y.visitor, sizeof Y.visitor, "%s", vis);     /* keep one visitor id */
     Y.boot_ok = 1; Y.boot_at = now_ms();
     if (same_player) { Y.player_ok = 1; Y.msg[0] = 0; boot_save(); }
+    else Y.player_ok = 0;                 /* a changed player must be prepared before any playback proceeds */
     pthread_cond_broadcast(&Y.cv);
     pthread_mutex_unlock(&Y.mu);
     free(ver); free(vis);
@@ -281,9 +292,18 @@ static void do_boot(void) {
         snprintf(Y.player_url, sizeof Y.player_url, "%s", purl); snprintf(Y.player_id, sizeof Y.player_id, "%s", pid);
         Y.sts = sts; Y.player_ok = 1; Y.msg[0] = 0; Y.nci = 0; memset(Y.nc, 0, sizeof Y.nc);
         boot_save();
-    } else { snprintf(Y.msg, sizeof Y.msg, "Could not prepare the player."); Y.boot_at = 0; }
+    } else {
+        /* prepare failed: rather than refuse all playback, keep serving the previously-committed player
+         * if its solver is still on disk (YouTube honours a recent player for a grace window) */
+        char oldpre[600]; pre_path(oldpre, sizeof oldpre, Y.player_id);
+        if (Y.sts > 0 && Y.player_id[0] && access(oldpre, R_OK) == 0) { Y.player_ok = 1; Y.msg[0] = 0; }
+        else snprintf(Y.msg, sizeof Y.msg, "Could not prepare the player.");
+        Y.boot_at = 0;
+    }
     pthread_cond_broadcast(&Y.cv);
     pthread_mutex_unlock(&Y.mu);
+    /* the new solver is now the committed one; drop stale pre-*.js (g_js_mu so no solve is mid-read) */
+    if (sts > 0) { pthread_mutex_lock(&g_js_mu); prune_pre(pid); pthread_mutex_unlock(&g_js_mu); }
 }
 static void *boot_thread(void *arg) {
     (void)arg;
@@ -410,6 +430,13 @@ int yt_solve_n(const char *n, char *out, size_t outsz) {
     char pre[600], in[600], res[600];
     pre_path(pre, sizeof pre, Y.player_id);
     pthread_mutex_unlock(&Y.mu);
+    if (rc && access(pre, R_OK)) {       /* solver cache missing: ask for a re-prepare instead of a confusing jsrun error */
+        LOG("yt: n solve: solver cache not ready (%s)", pre);
+        pthread_mutex_lock(&Y.mu); Y.player_ok = 0; pthread_mutex_unlock(&Y.mu);
+        boot_check(0);
+        pthread_mutex_unlock(&g_js_mu);
+        return -1;
+    }
     if (rc) {
         snprintf(in, sizeof in, "%s/cache/n-in.js", Y.data); snprintf(res, sizeof res, "%s/cache/n-out.json", Y.data);
         Buf b = {0};
