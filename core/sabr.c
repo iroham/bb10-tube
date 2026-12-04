@@ -11,7 +11,7 @@
 #include <unistd.h>
 
 #define AHEAD 3                 /* video segments kept ready beyond the one the player asked for last */
-#define MAXSEG 48
+#define MAXSEG 64        /* headroom for the deeper read-ahead window (see seg_ahead) */
 
 typedef struct { int seq, done; int64_t start_ms, dur_ms; Buf d; } Seg;
 typedef struct {
@@ -211,10 +211,14 @@ static void build_request(Session *s, Buf *req) {       /* s->mu held */
     pb_bytes(req, 19, u.p, u.n);
     buf_free(&t); buf_free(&u);
 }
+/* read-ahead depth (video segments kept beyond the one last requested): a deeper buffer at higher
+ * resolutions absorbs their higher bitrate and short network dips, which is what stutters 1080p on
+ * this hardware. Stays well under MAXSEG. */
+static int seg_ahead(const Session *s) { return s->height >= 1080 ? 12 : s->height >= 720 ? 7 : AHEAD; }
 static int want_more(Session *s) {          /* s->mu held */
     if (!s->v.have_init || !s->a.have_init || !s->v.first) return 1;
     if (s->want < 0) return 0;              /* nothing asked for yet: do not download ahead (the player may seek first) */
-    int target = s->want + 1 + AHEAD;
+    int target = s->want + 1 + seg_ahead(s);
     if (target > s->v.t.nseg) target = s->v.t.nseg;
     if (s->v.last < target) return 1;
     /* audio up to the end of the last video segment we hold */
@@ -348,7 +352,7 @@ static int serve_segment(Session *s, int idx, Buf *out) {      /* s->mu held */
         } else if (s->restart < 0 && s->run_idx >= 0 && !vs) {
             /* not held and not coming soon: before this run, well after it, or already passed and let go (the
              * player went back, or seeks inside what it had read ahead): move the run */
-            int top = (s->v.last > s->run_idx ? s->v.last : s->run_idx) + AHEAD + 3;
+            int top = (s->v.last > s->run_idx ? s->v.last : s->run_idx) + seg_ahead(s) + 3;
             if (idx < s->run_idx || idx + 1 > top || idx + 1 <= s->v.last) { s->restart = idx; pthread_cond_broadcast(&s->cv); }
         }
         if (now_ms() > deadline) { LOG("play %d: segment %d did not arrive (run from %d, held to %d)", s->id, idx, s->run_idx, s->v.last); return 504; }
